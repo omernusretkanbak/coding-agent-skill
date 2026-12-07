@@ -827,13 +827,19 @@ test('waitForDevToolsActivePort: kalıcı EBUSY zaman aşımında kodu mesajda v
       throw Object.assign(new Error('busy'), { code: 'EBUSY' });
     };
     const timeoutMs = 300;
+    let calls = 0;
+    const sayanOkuma = () => {
+      calls++;
+      return readFile();
+    };
     const start = Date.now();
-    await assert.rejects(waitForDevToolsActivePort(profileDir, timeoutMs, readFile), (err) => {
+    await assert.rejects(waitForDevToolsActivePort(profileDir, timeoutMs, sayanOkuma), (err) => {
       assert.match(err.message, /EBUSY/);
       assert.equal(err.cause?.code, 'EBUSY');
       return true;
     });
-    assert.ok(Date.now() - start < timeoutMs + 250, 'zaman aşımı sınırı aşıldı');
+    assert.ok(Date.now() - start < timeoutMs + 1000, 'zaman aşımı sınırı aşıldı');
+    assert.ok(calls <= timeoutMs / 50 + 2, `okuma sayısı sınırı aşıldı: ${calls}`);
   } finally {
     rmSync(profileDir, { recursive: true, force: true });
   }
@@ -848,6 +854,28 @@ test('waitForDevToolsActivePort: hiç okuma hatası yoksa zaman aşımı mesajı
       assert.equal(err.cause, undefined);
       return true;
     });
+  } finally {
+    rmSync(profileDir, { recursive: true, force: true });
+  }
+});
+
+test('waitForDevToolsActivePort: okuma başarılı ama içerik geçersizse bayat okuma hatası raporlanmaz', async () => {
+  const { waitForDevToolsActivePort } = await import(pathToFileURL(SCRIPT).href);
+  const profileDir = mkdtempSync(path.join(os.tmpdir(), 'capture-page-port-'));
+  try {
+    writeFileSync(path.join(profileDir, 'DevToolsActivePort'), 'x');
+    let calls = 0;
+    const readFile = () => {
+      calls++;
+      if (calls === 1) throw Object.assign(new Error('busy'), { code: 'EBUSY' });
+      return calls % 2 ? 'x' : '';
+    };
+    await assert.rejects(waitForDevToolsActivePort(profileDir, 200, readFile), (err) => {
+      assert.doesNotMatch(err.message, /son okuma hatası/);
+      assert.equal(err.cause, undefined);
+      return true;
+    });
+    assert.ok(calls > 1);
   } finally {
     rmSync(profileDir, { recursive: true, force: true });
   }

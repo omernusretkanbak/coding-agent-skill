@@ -1,4 +1,4 @@
-# REVIEW-1 — kadir-inceleyici (Fable 5.2), aralık ed25dca..bbb6a98
+# REVIEW-1 — fix-capture-ebusy (inceleyici: Fable 5.2), aralık ed25dca..bbb6a98
 
 SKOR: 4 · KARAR: DUZELTME_GEREKLI.
 

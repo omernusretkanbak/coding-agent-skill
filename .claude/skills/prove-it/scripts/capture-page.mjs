@@ -380,6 +380,7 @@ async function waitForDevToolsActivePort(profileDir, timeoutMs, readFile = readF
         await sleep(50);
         continue;
       }
+      lastErr = undefined; // okuma başarılı: bayat hata kodu zaman aşımı mesajına sızmasın
       const firstLine = content.split('\n')[0];
       const port = parseInt(firstLine, 10);
       if (Number.isInteger(port) && port > 0) return port;

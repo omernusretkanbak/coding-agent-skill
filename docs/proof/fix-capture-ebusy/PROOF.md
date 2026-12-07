@@ -2,7 +2,7 @@
 
 | Görev | Tür | Aralık | Tur | Yazar modeli |
 |---|---|---|---|---|
-| capture-page: DevToolsActivePort okumasında geçici EBUSY/EPERM/ENOENT dayanıklılığı | mantık | ed25dca..bu turun commit'i | 1 | sonnet |
+| capture-page: DevToolsActivePort okumasında geçici EBUSY/EPERM/ENOENT dayanıklılığı | mantık | ed25dca..bu turun commit'i | 1–3 | sonnet |
 
 Not: Kodu yazar (sonnet) yazar, commit'i orkestratör (Opus) atar; commit'teki `Co-Authored-By` satırı orkestratör modelidir.
 
@@ -91,6 +91,44 @@ SHA256 (iki kopya aynı): capture-page.mjs a31a17dbcc404144164e69daf85bef8c39c6b
 
 ### Kapsam dışı (ayrı iş)
 - Yarım içeriğin (örn. `12`) geçerli port sayılması Tur 1 öncesinden var; bu turda düzeltilmedi, ayrı iş (REVIEW-1 KÜÇÜK 5).
+
+## Tur 3
+REVIEW-2 (SKOR 4) küçük bulgularına yanıt.
+
+### İddia
+- [x] Okuma başarılı ama içerik geçersizken `lastErr` temizlenir; zaman aşımı mesajı bayat "son okuma hatası" taşımaz, `cause` yoktur. (KÜÇÜK 1)
+- [x] Süre sınırı testi yük altında kararlıdır: duvar saati payı +1000 ms ve okuma sayısı `timeoutMs/50 + 2` ile sınırlı. (KÜÇÜK 2)
+- [x] PROOF üst tablosunda "Tur" hücresi 1–3. (KÜÇÜK 4)
+- [x] İki `scripts/` kopyası birebir aynıdır.
+
+### Önce (kırmızı, kod bf3e7e6)
+`capture-page.mjs` bf3e7e6 ile birebir aynıyken (`git show` + `diff` eşit), yeni test:
+```
+node --test --test-name-pattern="bayat" capture-page.selftest.mjs
+✖ waitForDevToolsActivePort: okuma başarılı ama içerik geçersizse bayat okuma hatası raporlanmaz
+  operator: 'doesNotMatch'
+ℹ tests 1  ℹ pass 0  ℹ fail 1  ℹ skipped 0        (çıkış kodu 1)
+```
+
+### Sonra (yeşil)
+Düzeltme: içerik ayrıştırılmadan önce `lastErr = undefined`.
+```
+node --test --test-name-pattern="bayat" capture-page.selftest.mjs   → tests 1, pass 1, fail 0 (çıkış 0)
+node .claude/skills/prove-it/scripts/capture-page.selftest.mjs      → tests 24, pass 24, fail 0, skipped 0 (çıkış 0)
+node .agents/skills/prove-it/scripts/capture-page.selftest.mjs      → tests 24, pass 24, fail 0, skipped 0 (çıkış 0; üçüncü koşu)
+node --test tests/kur.test.mjs                                      → tests 29, pass 29, fail 0, skipped 0 (çıkış 0)
+cmp (capture-page.mjs ve capture-page.selftest.mjs, iki kopya)      → eşit (çıkış 0)
+```
+Not: `.agents` kopyasının ilk iki koşusunda tarayıcılı testlerden biri ya da ikisi ("izolasyon...", "--media...", "temizlik...") makine yüküyle `Page.navigate` zaman aşımına düştü (makinede eşzamanlı çok sayıda tarayıcı süreci vardı). Dosya `.claude` kopyasıyla bayt bayt aynı ve o kopya geçti; her koşuda başarısız olan test değişti; üçüncü koşu 24/24. Yük kaynaklı kararsızlık, bu turun değişikliğiyle ilgisiz.
+
+SHA256 (iki kopya aynı): capture-page.mjs 2e4287748bbffdaece8835213befc322ae13354f176fa1c9658b48bba107de3d; capture-page.selftest.mjs 1aeb2f5801020b36ee1ed9d7970fd3255c06215948eef0a6fa47b827a4653ccc
+
+### Orkestratör doğrulaması (Tur 3)
+- [x] `.claude` selftest: 24/24, atlanan 0, çıkış 0. `tests/kur.test.mjs`: 29/29, çıkış 0.
+- [x] `.agents` selftest ilk koşuda 22/24 verdi (2 tarayıcılı test, makinede ~29 tarayıcı süreci açıkken). Aynı dosyayla hemen ardından yapılan koşu 24/24, çıkış 0. Dosya `.claude` kopyasıyla birebir aynı ve o kopya aynı koşuda yeşildi; bu düşüş yük kaynaklı kararsızlık. Yazar da aynı kararsızlığı gördü.
+- [x] `git diff --no-index --quiet` ile iki `scripts/` dizini birebir aynı (çıkış 0).
+- [x] Diff okundu: başarılı okumadan sonra `lastErr = undefined` (tek satır) ve testler.
+- [x] Gizlilik taraması: kanıt dizininde ve iki `scripts/` kopyasında proje adı, özel ajan adı ya da makineye özel yol yok.
 
 ## Kapsam dışı / bilinen eksikler
 - Gerçek bir Windows değiştir-yeniden adlandır yarışı üretilmedi; davranış enjekte edilen `readFile` ile birim düzeyinde gösterildi.
