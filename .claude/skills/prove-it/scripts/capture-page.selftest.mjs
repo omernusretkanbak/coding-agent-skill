@@ -793,3 +793,39 @@ test(
     }
   },
 );
+
+// EBUSY yarışı: tarayıcı DevToolsActivePort'u yazarken (Windows'ta değiştir-yeniden
+// adlandır) okuma geçici olarak EBUSY/EPERM/ENOENT verebilir. Bu testler betiği
+// çağırmaz; işlevi `import()` ile alır (isMainModule() koruması main()'i koşturmaz).
+test('waitForDevToolsActivePort: geçici EBUSY okuma hatalarını yutar ve yeniden dener', async () => {
+  const { waitForDevToolsActivePort } = await import(pathToFileURL(SCRIPT).href);
+  const profileDir = mkdtempSync(path.join(os.tmpdir(), 'capture-page-port-'));
+  try {
+    writeFileSync(path.join(profileDir, 'DevToolsActivePort'), 'x');
+    let calls = 0;
+    const readFile = () => {
+      calls++;
+      if (calls <= 2) throw Object.assign(new Error('busy'), { code: 'EBUSY' });
+      return '12345\n/devtools/browser/x';
+    };
+    const port = await waitForDevToolsActivePort(profileDir, 5000, readFile);
+    assert.equal(port, 12345);
+    assert.equal(calls, 3);
+  } finally {
+    rmSync(profileDir, { recursive: true, force: true });
+  }
+});
+
+test('waitForDevToolsActivePort: geçici olmayan okuma hatası (EACCES) hemen atılır', async () => {
+  const { waitForDevToolsActivePort } = await import(pathToFileURL(SCRIPT).href);
+  const profileDir = mkdtempSync(path.join(os.tmpdir(), 'capture-page-port-'));
+  try {
+    writeFileSync(path.join(profileDir, 'DevToolsActivePort'), 'x');
+    const readFile = () => {
+      throw Object.assign(new Error('denied'), { code: 'EACCES' });
+    };
+    await assert.rejects(waitForDevToolsActivePort(profileDir, 5000, readFile), { code: 'EACCES' });
+  } finally {
+    rmSync(profileDir, { recursive: true, force: true });
+  }
+});
