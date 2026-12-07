@@ -368,6 +368,7 @@ const GECICI_OKUMA_HATALARI = new Set(['EBUSY', 'EPERM', 'ENOENT']);
 async function waitForDevToolsActivePort(profileDir, timeoutMs, readFile = readFileSync) {
   const file = path.join(profileDir, 'DevToolsActivePort');
   const start = Date.now();
+  let lastErr;
   while (Date.now() - start < timeoutMs) {
     if (existsSync(file)) {
       let content;
@@ -375,6 +376,7 @@ async function waitForDevToolsActivePort(profileDir, timeoutMs, readFile = readF
         content = readFile(file, 'utf8').trim();
       } catch (err) {
         if (!GECICI_OKUMA_HATALARI.has(err?.code)) throw err;
+        lastErr = err;
         await sleep(50);
         continue;
       }
@@ -384,7 +386,8 @@ async function waitForDevToolsActivePort(profileDir, timeoutMs, readFile = readF
     }
     await sleep(50);
   }
-  throw new Error('DevToolsActivePort dosyası zaman aşımına uğradı (tarayıcı başlamamış olabilir)');
+  const ek = lastErr ? ` (son okuma hatası: ${lastErr.code})` : '';
+  throw new Error(`DevToolsActivePort dosyası zaman aşımına uğradı (tarayıcı başlamamış olabilir)${ek}`, lastErr ? { cause: lastErr } : undefined);
 }
 
 async function waitForPageTarget(port, timeoutMs) {
