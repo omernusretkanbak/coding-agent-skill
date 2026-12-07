@@ -361,19 +361,34 @@ function withTimeout(promise, ms, message) {
   return Promise.race([promise, timeoutPromise]).finally(() => clearTimeout(timer));
 }
 
-async function waitForDevToolsActivePort(profileDir, timeoutMs) {
+// Tarayıcı DevToolsActivePort'u yazarken (Windows'ta değiştir-yeniden adlandır) dosya varken okuma kısa süre
+// EBUSY/EPERM/ENOENT verebilir; bu "henüz hazır değil" demektir, koşuyu düşürmez (paralel koşuda gözlendi).
+const GECICI_OKUMA_HATALARI = new Set(['EBUSY', 'EPERM', 'ENOENT']);
+
+async function waitForDevToolsActivePort(profileDir, timeoutMs, readFile = readFileSync) {
   const file = path.join(profileDir, 'DevToolsActivePort');
   const start = Date.now();
+  let lastErr;
   while (Date.now() - start < timeoutMs) {
     if (existsSync(file)) {
-      const content = readFileSync(file, 'utf8').trim();
+      let content;
+      try {
+        content = readFile(file, 'utf8').trim();
+      } catch (err) {
+        if (!GECICI_OKUMA_HATALARI.has(err?.code)) throw err;
+        lastErr = err;
+        await sleep(50);
+        continue;
+      }
+      lastErr = undefined; // okuma başarılı: bayat hata kodu zaman aşımı mesajına sızmasın
       const firstLine = content.split('\n')[0];
       const port = parseInt(firstLine, 10);
       if (Number.isInteger(port) && port > 0) return port;
     }
     await sleep(50);
   }
-  throw new Error('DevToolsActivePort dosyası zaman aşımına uğradı (tarayıcı başlamamış olabilir)');
+  const ek = lastErr ? ` (son okuma hatası: ${lastErr.code})` : '';
+  throw new Error(`DevToolsActivePort dosyası zaman aşımına uğradı (tarayıcı başlamamış olabilir)${ek}`, lastErr ? { cause: lastErr } : undefined);
 }
 
 async function waitForPageTarget(port, timeoutMs) {
@@ -895,4 +910,4 @@ if (isMainModule()) {
   main();
 }
 
-export { killByProfileDir, countByProfileDir };
+export { killByProfileDir, countByProfileDir, waitForDevToolsActivePort };
