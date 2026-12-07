@@ -1185,3 +1185,97 @@ test('trEsle: NFC ayrık işareti birleştirir (C + birleşik çengel → ç); N
   assert.equal(mod.trEsle('Çok'), 'çok');
   assert.equal(mod.trEsle('ŞEKER'), 'şeker');
 });
+
+// EBUSY yarışı: tarayıcı DevToolsActivePort'u yazarken (Windows'ta değiştir-yeniden adlandır) okuma
+// geçici olarak EBUSY/EPERM/ENOENT verebilir; bu "henüz hazır değil" demektir, koşuyu düşürmez.
+// Testler betiği çalıştırmaz; işlev dışa açıktır, içe aktarma main()'i koşturmaz (anaModulMu koruması).
+for (const code of ['EBUSY', 'EPERM', 'ENOENT']) {
+  test(`waitForDevToolsActivePort: geçici ${code} okuma hatalarını yutar ve yeniden dener`, async () => {
+    const profileDir = mkdtempSync(path.join(os.tmpdir(), 'senaryo-kos-port-'));
+    try {
+      writeFileSync(path.join(profileDir, 'DevToolsActivePort'), 'x');
+      let calls = 0;
+      const readFile = () => {
+        calls++;
+        if (calls <= 2) throw Object.assign(new Error('busy'), { code });
+        return '12345\n/devtools/browser/x';
+      };
+      const port = await mod.waitForDevToolsActivePort(profileDir, 5000, readFile);
+      assert.equal(port, 12345);
+      assert.equal(calls, 3);
+    } finally {
+      rmSync(profileDir, { recursive: true, force: true });
+    }
+  });
+}
+
+test('waitForDevToolsActivePort: kalıcı EBUSY zaman aşımında kodu mesajda ve cause içinde taşır, süreyi aşmaz', async () => {
+  const profileDir = mkdtempSync(path.join(os.tmpdir(), 'senaryo-kos-port-'));
+  try {
+    writeFileSync(path.join(profileDir, 'DevToolsActivePort'), 'x');
+    const timeoutMs = 300;
+    let calls = 0;
+    const sayanOkuma = () => {
+      calls++;
+      throw Object.assign(new Error('busy'), { code: 'EBUSY' });
+    };
+    const start = Date.now();
+    await assert.rejects(mod.waitForDevToolsActivePort(profileDir, timeoutMs, sayanOkuma), (err) => {
+      assert.match(err.message, /EBUSY/);
+      assert.equal(err.cause?.code, 'EBUSY');
+      return true;
+    });
+    assert.ok(Date.now() - start < timeoutMs + 1000, 'zaman aşımı sınırı aşıldı');
+    assert.ok(calls <= timeoutMs / 50 + 2, `okuma sayısı sınırı aşıldı: ${calls}`);
+  } finally {
+    rmSync(profileDir, { recursive: true, force: true });
+  }
+});
+
+test('waitForDevToolsActivePort: hiç okuma hatası yoksa zaman aşımı mesajı eskisi gibi kalır', async () => {
+  const profileDir = mkdtempSync(path.join(os.tmpdir(), 'senaryo-kos-port-'));
+  try {
+    await assert.rejects(mod.waitForDevToolsActivePort(profileDir, 150), (err) => {
+      assert.match(err.message, /DevToolsActivePort dosyası zaman aşımına uğradı/);
+      assert.doesNotMatch(err.message, /son okuma hatası/);
+      assert.equal(err.cause, undefined);
+      return true;
+    });
+  } finally {
+    rmSync(profileDir, { recursive: true, force: true });
+  }
+});
+
+test('waitForDevToolsActivePort: okuma başarılı ama içerik geçersizse bayat okuma hatası raporlanmaz', async () => {
+  const profileDir = mkdtempSync(path.join(os.tmpdir(), 'senaryo-kos-port-'));
+  try {
+    writeFileSync(path.join(profileDir, 'DevToolsActivePort'), 'x');
+    let calls = 0;
+    const readFile = () => {
+      calls++;
+      if (calls === 1) throw Object.assign(new Error('busy'), { code: 'EBUSY' });
+      return calls % 2 ? 'x' : '';
+    };
+    await assert.rejects(mod.waitForDevToolsActivePort(profileDir, 200, readFile), (err) => {
+      assert.doesNotMatch(err.message, /son okuma hatası/);
+      assert.equal(err.cause, undefined);
+      return true;
+    });
+    assert.ok(calls > 1);
+  } finally {
+    rmSync(profileDir, { recursive: true, force: true });
+  }
+});
+
+test('waitForDevToolsActivePort: geçici olmayan okuma hatası (EACCES) hemen atılır', async () => {
+  const profileDir = mkdtempSync(path.join(os.tmpdir(), 'senaryo-kos-port-'));
+  try {
+    writeFileSync(path.join(profileDir, 'DevToolsActivePort'), 'x');
+    const readFile = () => {
+      throw Object.assign(new Error('denied'), { code: 'EACCES' });
+    };
+    await assert.rejects(mod.waitForDevToolsActivePort(profileDir, 5000, readFile), { code: 'EACCES' });
+  } finally {
+    rmSync(profileDir, { recursive: true, force: true });
+  }
+});
