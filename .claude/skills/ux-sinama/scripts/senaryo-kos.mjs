@@ -698,17 +698,33 @@ function installSignalHandlers() {
   process.on('SIGTERM', () => onSignal('SIGTERM'));
 }
 
-async function waitForDevToolsActivePort(profileDir, timeoutMs) {
+// Tarayıcı DevToolsActivePort'u yazarken (Windows'ta değiştir-yeniden adlandır) dosya varken okuma kısa süre
+// EBUSY/EPERM/ENOENT verebilir; bu "henüz hazır değil" demektir, koşuyu düşürmez (paralel koşuda gözlendi).
+const GECICI_OKUMA_HATALARI = new Set(['EBUSY', 'EPERM', 'ENOENT']);
+
+export async function waitForDevToolsActivePort(profileDir, timeoutMs, readFile = readFileSync) {
   const file = path.join(profileDir, 'DevToolsActivePort');
   const start = Date.now();
+  let lastErr;
   while (Date.now() - start < timeoutMs) {
     if (existsSync(file)) {
-      const port = parseInt(readFileSync(file, 'utf8').trim().split('\n')[0], 10);
+      let content;
+      try {
+        content = readFile(file, 'utf8').trim();
+      } catch (err) {
+        if (!GECICI_OKUMA_HATALARI.has(err?.code)) throw err;
+        lastErr = err;
+        await sleep(50);
+        continue;
+      }
+      lastErr = undefined; // okuma başarılı: bayat hata kodu zaman aşımı mesajına sızmasın
+      const port = parseInt(content.split('\n')[0], 10);
       if (Number.isInteger(port) && port > 0) return port;
     }
     await sleep(50);
   }
-  throw new Error('DevToolsActivePort dosyası zaman aşımına uğradı (tarayıcı başlamamış olabilir)');
+  const ek = lastErr ? ` (son okuma hatası: ${lastErr.code})` : '';
+  throw new Error(`DevToolsActivePort dosyası zaman aşımına uğradı (tarayıcı başlamamış olabilir)${ek}`, lastErr ? { cause: lastErr } : undefined);
 }
 
 async function waitForPageTarget(port, timeoutMs) {
